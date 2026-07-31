@@ -97,6 +97,8 @@ struct Inner {
 
 #[derive(Debug, Error)]
 pub enum DynamicLangError {
+  #[error("native plugin {path:?} (symbol `{symbol}`) requires explicit opt-in")]
+  NativePluginNotAllowed { path: PathBuf, symbol: String },
   #[error("cannot load lib")]
   OpenLib(#[source] LibError),
   #[error("cannot read symbol")]
@@ -148,9 +150,23 @@ pub struct Registration {
 
 impl DynamicLang {
   /// # Safety
-  /// the register function should be called exactly once before use.
-  /// It relies on a global mut static variable to be initialized.
+  /// Native registration is disabled by default. Use `register_trusted` only
+  /// after an explicit trust decision.
   pub unsafe fn register(regs: Vec<Registration>) -> Result<(), DynamicLangError> {
+    if let Some(reg) = regs.first() {
+      return Err(DynamicLangError::NativePluginNotAllowed {
+        path: reg.lib_path.clone(),
+        symbol: reg.symbol.clone(),
+      });
+    }
+    Ok(())
+  }
+
+  /// # Safety
+  /// The caller must trust every native library in `regs` and understand that
+  /// loading it executes code in the current process. This function must be
+  /// called exactly once before the languages are used.
+  pub unsafe fn register_trusted(regs: Vec<Registration>) -> Result<(), DynamicLangError> {
     debug_assert!(Self::langs().is_empty());
     let mut langs = vec![];
     let mut mapping = vec![];
@@ -277,6 +293,20 @@ mod test {
   }
 
   #[test]
+  fn test_native_plugin_requires_opt_in() {
+    let registration = Registration {
+      lib_path: PathBuf::from("untrusted.so"),
+      symbol: "tree_sitter_untrusted".into(),
+      ..Default::default()
+    };
+    let result = unsafe { DynamicLang::register(vec![registration]) };
+    let error = result.expect_err("native plugins must be denied by default");
+    let message = error.to_string();
+    assert!(message.contains("untrusted.so"));
+    assert!(message.contains("tree_sitter_untrusted"));
+  }
+
+  #[test]
   fn test_register_lang() {
     let registration = Registration {
       lang_name: "json".to_string(),
@@ -287,7 +317,7 @@ mod test {
       symbol: "tree_sitter_json".into(),
     };
     unsafe {
-      DynamicLang::register(vec![registration]).expect("should succeed");
+      DynamicLang::register_trusted(vec![registration]).expect("should succeed");
     }
     let langs = DynamicLang::all_langs();
     assert_eq!(langs.len(), 1);

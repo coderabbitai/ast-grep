@@ -37,7 +37,7 @@ fn register(base: PathBuf, langs: HashMap<String, CustomLang>) {
     .map(|(name, custom)| to_registration(name, custom, &base))
     .collect();
   // TODO, add error handling
-  unsafe { DynamicLang::register(registrations).expect("TODO") }
+  unsafe { DynamicLang::register_trusted(registrations).expect("TODO") }
 }
 
 fn to_registration(name: String, custom_lang: CustomLang, base: &Path) -> Registration {

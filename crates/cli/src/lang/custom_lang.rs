@@ -1,4 +1,5 @@
 use ast_grep_dynamic::{DynamicLang, Registration};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
@@ -16,13 +17,32 @@ pub struct CustomLang {
 }
 
 impl CustomLang {
-  pub fn register(base: &Path, langs: HashMap<String, CustomLang>) {
+  pub fn register(
+    base: &Path,
+    langs: HashMap<String, CustomLang>,
+    allow_native_plugins: bool,
+  ) -> Result<()> {
     let registrations = langs
       .into_iter()
       .map(|(name, custom)| to_registration(name, custom, base))
-      .collect();
-    // TODO, add error handling
-    unsafe { DynamicLang::register(registrations).expect("TODO") }
+      .collect::<Vec<_>>();
+    if allow_native_plugins {
+      for registration in &registrations {
+        eprintln!(
+          "Warning: loading native plugin `{}` (symbol `{}`).",
+          registration.lib_path.display(),
+          registration.symbol,
+        );
+      }
+    }
+    unsafe {
+      if allow_native_plugins {
+        DynamicLang::register_trusted(registrations)?;
+      } else {
+        DynamicLang::register(registrations)?;
+      }
+    }
+    Ok(())
   }
 }
 

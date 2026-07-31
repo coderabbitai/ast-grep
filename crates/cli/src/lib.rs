@@ -44,6 +44,9 @@ struct App {
   /// Path to ast-grep root config, default is sgconfig.yml.
   #[clap(short, long, global = true, value_name = "CONFIG_FILE")]
   config: Option<PathBuf>,
+  /// Trust and load native custom-language plugins from project configuration.
+  #[clap(long, global = true)]
+  allow_native_plugins: bool,
 }
 
 #[derive(Subcommand)]
@@ -84,38 +87,32 @@ fn try_default_run(args: &[String]) -> Result<Option<RunArg>> {
   }
 }
 
-/// finding project and setup custom language configuration
-fn setup_project_is_possible(args: &[String]) -> Result<ProjectConfig> {
-  let mut config = None;
-  for i in 0..args.len() {
-    if args[i] != "-c" && args[i] != "--config" {
-      continue;
-    }
-    if i + 1 >= args.len() || args[i + 1].starts_with('-') {
-      return Err(anyhow::anyhow!("missing config file after -c"));
-    }
-    let config_file = (&args[i + 1]).into();
-    config = Some(config_file);
-  }
-  ProjectConfig::setup(config)?
-}
-
 // this wrapper function is for testing
 pub fn main_with_args(args: impl Iterator<Item = String>) -> Result<()> {
   let args: Vec<_> = args.collect();
-  let project = setup_project_is_possible(&args);
-  // register_custom_language_if_is_run(&args)?;
   if let Some(arg) = try_default_run(&args)? {
     return run_with_pattern(arg);
   }
 
   let app = App::try_parse_from(args)?;
-  match app.command {
-    Commands::Run(arg) => run_with_pattern(arg),
-    Commands::Scan(arg) => run_with_config(arg, project),
-    Commands::Test(arg) => run_test_rule(arg, project),
-    Commands::New(arg) => run_create_new(arg, project),
-    Commands::Lsp(arg) => run_language_server(arg, project),
+  let App {
+    command,
+    config,
+    allow_native_plugins,
+  } = app;
+  let has_explicit_config = config.is_some();
+  let setup_project = || ProjectConfig::setup_with_native_plugins(config, allow_native_plugins)?;
+  match command {
+    Commands::Run(arg) => {
+      if has_explicit_config {
+        setup_project()?;
+      }
+      run_with_pattern(arg)
+    }
+    Commands::Scan(arg) => run_with_config(arg, setup_project()),
+    Commands::Test(arg) => run_test_rule(arg, setup_project()),
+    Commands::New(arg) => run_create_new(arg, setup_project()),
+    Commands::Lsp(arg) => run_language_server(arg, setup_project()),
     Commands::Completions(arg) => run_shell_completion::<App>(arg),
     Commands::Docs => todo!("todo, generate rule docs based on current config"),
   }
@@ -223,6 +220,7 @@ mod test_cli {
   #[test]
   fn test_scan() {
     ok("scan");
+    ok("scan --allow-native-plugins");
     ok("scan dir");
     ok("scan -r test-rule.yml dir");
     ok("scan -c test-rule.yml dir");

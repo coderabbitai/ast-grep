@@ -91,6 +91,13 @@ impl ProjectConfig {
   }
   // do not report error if no sgconfig.yml is found
   pub fn setup(config_path: Option<PathBuf>) -> Result<Result<Self>> {
+    Self::setup_with_native_plugins(config_path, false)
+  }
+
+  pub fn setup_with_native_plugins(
+    config_path: Option<PathBuf>,
+    allow_native_plugins: bool,
+  ) -> Result<Result<Self>> {
     let Some((project_dir, mut sg_config)) = Self::discover_project(config_path)? else {
       return Ok(Err(anyhow::anyhow!(EC::ProjectNotExist)));
     };
@@ -101,14 +108,18 @@ impl ProjectConfig {
       util_dirs: sg_config.util_dirs.take(),
     };
     // sg_config will not use rule dirs and test configs anymore
-    register_custom_language(&config.project_dir, sg_config)?;
+    register_custom_language(&config.project_dir, sg_config, allow_native_plugins)?;
     Ok(Ok(config))
   }
 }
 
-fn register_custom_language(project_dir: &Path, sg_config: AstGrepConfig) -> Result<()> {
+fn register_custom_language(
+  project_dir: &Path,
+  sg_config: AstGrepConfig,
+  allow_native_plugins: bool,
+) -> Result<()> {
   if let Some(custom_langs) = sg_config.custom_languages {
-    SgLang::register_custom_language(project_dir, custom_langs);
+    SgLang::register_custom_language(project_dir, custom_langs, allow_native_plugins)?;
   }
   if let Some(globs) = sg_config.language_globs {
     SgLang::register_globs(globs)?;
